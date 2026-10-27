@@ -10,13 +10,14 @@ interface ReceiptProps {
     onBack: () => void;
     onAddMore: () => void;
     onClearAll: () => void;
+    onRemoveItem: (itemId: string) => void;
     onConfirm: () => void;
     isConfirming?: boolean;
     isStallOpen?: boolean;
     preparedAt: number;
 }
 
-const Receipt = ({ cartItems = [], onBack, onAddMore, onClearAll, onConfirm, isConfirming = false, isStallOpen = false, preparedAt }: ReceiptProps) => {
+const Receipt = ({ cartItems = [], onBack, onAddMore, onClearAll, onRemoveItem, onConfirm, isConfirming = false, isStallOpen = false, preparedAt }: ReceiptProps) => {
     const styles = useThemedStyles(baseStyles);
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
@@ -67,6 +68,16 @@ const Receipt = ({ cartItems = [], onBack, onAddMore, onClearAll, onConfirm, isC
                             </View>
                             <View style={styles.itemRight}>
                                 <Text style={styles.itemPrice}>{formatCurrency(item.total)}</Text>
+                                <Pressable
+                                    style={[styles.removeItemBtn, (!isStallOpen || isConfirming) && styles.muted]}
+                                    onPress={() => onRemoveItem(item.id)}
+                                    disabled={!isStallOpen || isConfirming}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Remove ${item.name}`}
+                                >
+                                    <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                                    <Text style={styles.removeItemText}>Remove</Text>
+                                </Pressable>
                             </View>
                         </View>
                     ))}
@@ -86,11 +97,11 @@ const Receipt = ({ cartItems = [], onBack, onAddMore, onClearAll, onConfirm, isC
             <Pressable
                 style={[
                     styles.confirmBtn,
-                    (isConfirming || !isStallOpen) ? styles.confirmBtnDisabled : null,
+                    (isConfirming || !isStallOpen || cartItems.length === 0) ? styles.confirmBtnDisabled : null,
                     { marginBottom: Math.max(insets.bottom, 10) + 10 },
                 ]}
                 onPress={onConfirm}
-                disabled={isConfirming || !isStallOpen}
+                disabled={isConfirming || !isStallOpen || cartItems.length === 0}
             >
                 <Ionicons name="wallet" size={31} color="#ffffff" />
                 <Text style={styles.confirmText}>{isConfirming ? 'Opening Payment...' : 'Confirm'}</Text>
@@ -218,14 +229,31 @@ const baseStyles = StyleSheet.create({
         color: '#80838a',
     },
     itemRight: {
-        flexDirection: 'row',
-        alignItems: 'center',
+        alignItems: 'flex-end',
         gap: 8,
     },
     itemPrice: {
         fontSize: 33 / 2,
         fontWeight: '800',
         color: '#12131a',
+    },
+    removeItemBtn: {
+        minHeight: 30,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: '#e2a39e',
+        backgroundColor: '#fde8e6',
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+    },
+    removeItemText: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#b3261e',
     },
     addMoreRow: {
         marginTop: 12,

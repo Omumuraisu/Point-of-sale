@@ -80,6 +80,11 @@ const TransactionDetail = ({ transaction, onBack }: TransactionDetailProps) => {
                                         <Text style={styles.itemSub}>
                                             {formatCurrency(item.pricePerUnit)} per {item.unit}
                                         </Text>
+                                        {item.previousPricePerUnit && item.previousUnit ? (
+                                            <Text style={styles.previousPrice}>
+                                                Previous price: {formatCurrency(item.previousPricePerUnit)} per {item.previousUnit}
+                                            </Text>
+                                        ) : null}
                                     </View>
                                     <Text style={styles.itemPrice}>{formatCurrency(item.total)}</Text>
                                 </View>
@@ -205,6 +210,12 @@ const baseStyles = StyleSheet.create({
         fontSize: 30 / 2,
         fontWeight: '600',
         color: '#80838a',
+    },
+    previousPrice: {
+        marginTop: 3,
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#9a5b45',
     },
     itemPrice: {
         alignSelf: 'center',

@@ -1,5 +1,4 @@
 begin;
-
 create or replace function public.update_my_pos_profile_photo(
   p_profile_picture_url text
 )
@@ -46,11 +45,8 @@ begin
   end if;
 end;
 $$;
-
 revoke all on function public.update_my_pos_profile_photo(text) from public, anon;
 alter function public.update_my_pos_profile_photo(text) owner to postgres;
 grant execute on function public.update_my_pos_profile_photo(text) to authenticated;
-
 commit;
-
 notify pgrst, 'reload schema';

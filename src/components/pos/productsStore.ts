@@ -32,6 +32,8 @@ export interface SavedProductRecord {
     variant: string;
     pricePerUnit: number;
     unit: ProductUnit;
+    previousPricePerUnit?: number;
+    previousUnit?: ProductUnit;
     createdAt: number;
     updatedAt: number;
     catalogProductId?: string;
@@ -75,6 +77,7 @@ export interface SaveProductInput {
 interface ProductsListRow {
     id: string; stall_number: string; name: string; category_id: string; category_label: string;
     price_per_unit: number; unit: string; created_at_ms: number; updated_at_ms: number | null;
+    previous_price_per_unit?: number | null; previous_unit?: string | null;
     catalog_product_id: string | null; archived_at?: string | null;
     main_category?: string | null; section_name?: string | null; catalog_variant?: string | null;
 }
@@ -100,12 +103,19 @@ export const subscribeToProductSyncChanges = (listener: () => void) => {
 const isSavedProduct = (value: unknown): value is SavedProductRecord => {
     if (!value || typeof value !== 'object') return false;
     const row = value as Partial<SavedProductRecord>;
+    const hasValidPreviousPrice = row.previousPricePerUnit === undefined
+        ? row.previousUnit === undefined
+        : typeof row.previousPricePerUnit === 'number'
+            && Number.isFinite(row.previousPricePerUnit)
+            && row.previousPricePerUnit > 0
+            && isProductUnit(row.previousUnit);
     return typeof row.id === 'string' && typeof row.accountId === 'number'
         && typeof row.businessId === 'number' && typeof row.stallNumber === 'string' && typeof row.name === 'string'
         && typeof row.categoryId === 'string' && typeof row.categoryLabel === 'string'
         && typeof row.mainCategory === 'string' && typeof row.section === 'string'
         && typeof row.variant === 'string' && typeof row.pricePerUnit === 'number'
         && Number.isFinite(row.pricePerUnit) && isProductUnit(row.unit)
+        && hasValidPreviousPrice
         && typeof row.createdAt === 'number' && typeof row.updatedAt === 'number'
         && ['pending', 'synced', 'error'].includes(row.syncState ?? '');
 };
@@ -178,6 +188,8 @@ const catalogDetails = async (catalogProductId?: string) => {
 
 const fromRemote = async (scope: ProductScope, row: ProductsListRow): Promise<SavedProductRecord | null> => {
     if (!isProductUnit(row.unit)) return null;
+    const previousPricePerUnit = Number(row.previous_price_per_unit);
+    const previousUnit = isProductUnit(row.previous_unit) ? row.previous_unit : undefined;
     const details = await catalogDetails(row.catalog_product_id ?? undefined);
     return {
         id: row.id, accountId: scope.accountId, businessId: scope.businessId, stallNumber: row.stall_number, name: row.name,
@@ -186,6 +198,9 @@ const fromRemote = async (scope: ProductScope, row: ProductsListRow): Promise<Sa
         section: row.section_name ?? details?.section.name ?? '',
         variant: row.catalog_variant ?? details?.product.variant ?? '',
         pricePerUnit: Number(row.price_per_unit), unit: row.unit,
+        ...(Number.isFinite(previousPricePerUnit) && previousPricePerUnit > 0 && previousUnit
+            ? { previousPricePerUnit, previousUnit }
+            : {}),
         createdAt: Number(row.created_at_ms), updatedAt: Number(row.updated_at_ms ?? row.created_at_ms),
         catalogProductId: row.catalog_product_id ?? undefined,
         archivedAt: row.archived_at ? new Date(row.archived_at).getTime() : undefined,
@@ -326,15 +341,17 @@ export const syncProductRecord = async (
         return failedResult(scope, product, message);
     }
     const rpc = product.pendingAction === 'archive' ? 'archive_catalog_listing'
-        : product.pendingAction === 'update' ? 'update_catalog_listing' : 'create_catalog_listing';
+        : product.pendingAction === 'update' ? 'update_catalog_listing_with_history' : 'create_catalog_listing_with_history';
     const args = product.pendingAction === 'archive'
         ? { p_listing_id: product.id, p_stall_number: scope.stallNumber }
         : product.pendingAction === 'update'
-            ? { p_listing_id: product.id, p_stall_number: scope.stallNumber, p_price: product.pricePerUnit, p_unit: product.unit }
+            ? { p_listing_id: product.id, p_stall_number: scope.stallNumber, p_price: product.pricePerUnit, p_unit: product.unit,
+                p_previous_price: product.previousPricePerUnit ?? null, p_previous_unit: product.previousUnit ?? null }
             : { p_listing_id: product.id, p_stall_number: scope.stallNumber, p_name: product.name,
                 p_main_category: product.mainCategory, p_section: product.section, p_price: product.pricePerUnit,
                 p_unit: product.unit, p_category_id: product.categoryId, p_category_label: product.categoryLabel,
-                p_variant: product.variant };
+                p_variant: product.variant, p_previous_price: product.previousPricePerUnit ?? null,
+                p_previous_unit: product.previousUnit ?? null };
     try {
         const { data, error } = await supabase.rpc(rpc, args);
         if (error) {
@@ -389,12 +406,20 @@ export const saveProductRecord = async (scope: ProductScope, input: SaveProductI
     const candidate = { ...input, variant: input.variant?.trim() ?? '' };
     const duplicate = existing.find((item) => !item.archivedAt && identity(item) === identity(candidate as SavedProductRecord));
     const now = Date.now();
+    const listingChanged = Boolean(duplicate)
+        && (duplicate!.pricePerUnit !== input.pricePerUnit || duplicate!.unit !== input.unit);
     const record: SavedProductRecord = {
         id: duplicate?.id ?? newListingId(), accountId: scope.accountId, businessId: scope.businessId, stallNumber: scope.stallNumber,
         name: normalizeCategoryLabel(input.name), categoryId: input.categoryId, categoryLabel: normalizeCategoryLabel(input.categoryLabel),
         mainCategory: normalizeCategoryLabel(input.mainCategory), section: normalizeCategoryLabel(input.section),
         variant: candidate.variant, catalogProductId: input.catalogProductId,
-        pricePerUnit: input.pricePerUnit, unit: input.unit, createdAt: duplicate?.createdAt ?? now, updatedAt: now,
+        pricePerUnit: input.pricePerUnit, unit: input.unit,
+        ...(listingChanged
+            ? { previousPricePerUnit: duplicate!.pricePerUnit, previousUnit: duplicate!.unit }
+            : duplicate?.previousPricePerUnit && duplicate.previousUnit
+                ? { previousPricePerUnit: duplicate.previousPricePerUnit, previousUnit: duplicate.previousUnit }
+                : {}),
+        createdAt: duplicate?.createdAt ?? now, updatedAt: now,
         syncState: 'pending', pendingAction: duplicate?.syncState === 'synced' ? 'update' : 'create',
     };
     if (!(await persistSafely(scope, [record, ...existing.filter((item) => item.id !== record.id)]))) {
@@ -412,7 +437,17 @@ export const updateProductRecord = async (scope: ProductScope, productId: string
     const current = existing.find((item) => item.id === productId);
     if (!current) return { product: null, localSaved: false, synced: false, syncState: 'error', error: 'This product is no longer available.' };
     const pendingAction: ProductPendingAction = current.syncState === 'synced' ? 'update' : (current.pendingAction === 'archive' ? 'update' : current.pendingAction ?? 'create');
-    const updated: SavedProductRecord = { ...current, pricePerUnit, unit, updatedAt: Date.now(), syncState: 'pending', pendingAction, syncError: undefined };
+    const listingChanged = current.pricePerUnit !== pricePerUnit || current.unit !== unit;
+    const updated: SavedProductRecord = {
+        ...current,
+        pricePerUnit,
+        unit,
+        ...(listingChanged ? { previousPricePerUnit: current.pricePerUnit, previousUnit: current.unit } : {}),
+        updatedAt: Date.now(),
+        syncState: 'pending',
+        pendingAction,
+        syncError: undefined,
+    };
     if (!(await persistSafely(scope, [updated, ...existing.filter((item) => item.id !== productId)]))) {
         return { product: null, localSaved: false, synced: false, syncState: 'error', error: 'Unable to save this product change locally for synchronization.' };
     }

@@ -44,7 +44,21 @@ test('offline create, edit, and delete coalesce into one local operation', async
     expect(created).toMatchObject({ localSaved: true, synced: false, pendingAction: 'create' });
 
     const updated = await updateProductRecord(scope(10), created.product!.id, 75, 'kg');
-    expect(updated.product).toMatchObject({ pricePerUnit: 75, pendingAction: 'create' });
+    expect(updated.product).toMatchObject({
+        pricePerUnit: 75,
+        previousPricePerUnit: 60,
+        previousUnit: 'kg',
+        pendingAction: 'create',
+    });
+
+    const updatedAgain = await updateProductRecord(scope(10), created.product!.id, 90, 'pieces');
+    expect(updatedAgain.product).toMatchObject({
+        pricePerUnit: 90,
+        unit: 'pieces',
+        previousPricePerUnit: 75,
+        previousUnit: 'kg',
+        pendingAction: 'create',
+    });
 
     const removed = await deleteProductRecord(scope(10), created.product!.id);
     expect(removed.synced).toBe(true);

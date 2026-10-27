@@ -135,4 +135,18 @@ describe('POS product search', () => {
             cart: JSON.stringify(cart),
         });
     });
+
+    test('carries catalog price history into product selection', () => {
+        expect(buildProductSelectionParams(product({
+            pricePerUnit: 120,
+            unit: 'pieces',
+            previousPricePerUnit: 100,
+            previousUnit: 'kg',
+        }), [])).toMatchObject({
+            pricePerUnit: '120',
+            unit: 'pieces',
+            previousPricePerUnit: '100',
+            previousUnit: 'kg',
+        });
+    });
 });

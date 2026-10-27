@@ -1,5 +1,4 @@
 begin;
-
 create or replace view public.v_monthly_bill_balances
 with (security_invoker = true)
 as
@@ -80,10 +79,7 @@ cross join lateral (
     on payment_transaction.payment_transaction_id = allocation.payment_transaction_id
   where allocation.monthly_bill_id = bill.monthly_bill_id
 ) history;
-
 revoke all on public.v_monthly_bill_balances from anon;
 grant select on public.v_monthly_bill_balances to authenticated;
-
 commit;
-
 notify pgrst, 'reload schema';

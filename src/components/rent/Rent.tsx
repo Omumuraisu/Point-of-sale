@@ -146,18 +146,18 @@ const Rent = () => {
                 billingMonth: billingMonthParam ?? null,
             });
             setBillingSummary(summary);
-            if (summary?.focusedBillId) setDueDetailsExpanded(true);
+            if (!isVendor && summary?.focusedBillId) setDueDetailsExpanded(true);
         } catch {
             setBillingSummary(null);
             setBillingError('Billing information is temporarily unavailable. Please try again.');
         } finally {
             setBillingLoading(false);
         }
-    }, [currentUser?.businessId, focusedBillingCycleId, billingMonthParam]);
+    }, [currentUser?.businessId, focusedBillingCycleId, billingMonthParam, isVendor]);
 
     useFocusEffect(useCallback(() => {
         let isActive = true;
-        setDueDetailsExpanded(Boolean(focusedBillingCycleId || billingMonthParam));
+        setDueDetailsExpanded(!isVendor && Boolean(focusedBillingCycleId || billingMonthParam));
         void loadBilling();
         void loadVendorApplications(currentUser?.businessOwnerId)
             .then((saved) => { if (isActive) setPersonnelRecords(saved); })
@@ -177,6 +177,7 @@ const Rent = () => {
     }, [billingMonthParam, currentUser?.businessId, currentUser?.businessOwnerId, focusedBillingCycleId, isVendor, loadBilling]));
 
     const handleToggleDueDetails = () => {
+        if (isVendor) return;
         LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
         setDueDetailsExpanded((previous) => !previous);
     };
@@ -342,22 +343,34 @@ const Rent = () => {
                         <Text style={styles.subLabel}>{amountLabel}</Text>
                         <Text style={styles.totalAmount}>{totalAmount}</Text>
 
-                        <Pressable
-                            style={styles.rowBetween}
-                            onPress={handleToggleDueDetails}
-                        >
-                            <View style={styles.dueRow}>
+                        {isVendor ? (
+                            <View style={styles.rowBetween}>
+                                <View style={styles.dueRow}>
                                     <Ionicons name={billingDateIcon} size={20} color={colors.primary} />
-                                <Text style={styles.dueText}>{billingDateLabel}</Text>
+                                    <Text style={styles.dueText}>{billingDateLabel}</Text>
+                                </View>
                             </View>
-                            <Ionicons
-                                name={isDueDetailsExpanded ? 'chevron-up' : 'chevron-down'}
-                                size={22}
-                                color={colors.textMuted}
-                            />
-                        </Pressable>
+                        ) : (
+                            <Pressable
+                                style={styles.rowBetween}
+                                onPress={handleToggleDueDetails}
+                                accessibilityRole="button"
+                                accessibilityLabel="Toggle bill summary"
+                                accessibilityState={{ expanded: isDueDetailsExpanded }}
+                            >
+                                <View style={styles.dueRow}>
+                                    <Ionicons name={billingDateIcon} size={20} color={colors.primary} />
+                                    <Text style={styles.dueText}>{billingDateLabel}</Text>
+                                </View>
+                                <Ionicons
+                                    name={isDueDetailsExpanded ? 'chevron-up' : 'chevron-down'}
+                                    size={22}
+                                    color={colors.textMuted}
+                                />
+                            </Pressable>
+                        )}
 
-                        {isDueDetailsExpanded ? (
+                        {!isVendor && isDueDetailsExpanded ? (
                             <View style={styles.extraDetailsWrap}>
                                 <Text style={styles.extraDetailsTitle}>Bill Summary</Text>
                                 {billBreakdown.length > 0 ? (
@@ -556,7 +569,7 @@ const Rent = () => {
                             </View>
                         ) : null}
 
-                        <Pressable
+                        {!isVendor ? <Pressable
                             accessibilityRole="button"
                             accessibilityLabel="Open payment history"
                             style={styles.paymentHistoryButton}
@@ -565,7 +578,7 @@ const Rent = () => {
                                 <Ionicons name="time-outline" size={18} color={colors.primary} />
                             <Text style={styles.paymentHistoryButtonText}>Payment History</Text>
                                 <Ionicons name="chevron-forward" size={18} color={colors.primary} />
-                        </Pressable>
+                        </Pressable> : null}
                         </>
                         )}
                     </View>

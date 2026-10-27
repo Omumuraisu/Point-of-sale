@@ -15,6 +15,14 @@ export const isCartItem = (value: unknown): value is CartItem => {
         return false;
     }
 
+    const hasValidPreviousPrice = value.previousPricePerUnit === undefined
+        ? value.previousUnit === undefined
+        : typeof value.previousPricePerUnit === 'number'
+            && Number.isFinite(value.previousPricePerUnit)
+            && value.previousPricePerUnit > 0
+            && typeof value.previousUnit === 'string'
+            && value.previousUnit.length > 0;
+
     return typeof value.id === 'string'
         && typeof value.name === 'string'
         && typeof value.category === 'string'
@@ -25,6 +33,7 @@ export const isCartItem = (value: unknown): value is CartItem => {
             || (typeof value.pricePerKg === 'number' && Number.isFinite(value.pricePerKg)))
         && (value.productListingId === undefined || typeof value.productListingId === 'string')
         && (value.catalogProductId === undefined || typeof value.catalogProductId === 'string')
+        && hasValidPreviousPrice
         && typeof value.total === 'number'
         && Number.isFinite(value.total)
         && typeof value.createdAt === 'number'

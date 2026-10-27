@@ -4,8 +4,12 @@ import TestRenderer, { act } from 'react-test-renderer';
 import PaymentHistoryRoute from '../src/app/payment-history';
 import { fetchPaymentHistory } from '../src/lib/billing';
 
+const mockBack = jest.fn();
+const mockReplace = jest.fn();
+let mockCurrentUser;
+
 jest.mock('expo-router', () => ({
-    useRouter: () => ({ back: jest.fn() }),
+    useRouter: () => ({ back: mockBack, replace: mockReplace }),
 }));
 
 jest.mock('@expo/vector-icons', () => {
@@ -20,7 +24,7 @@ jest.mock('react-native-safe-area-context', () => {
 
 jest.mock('../src/lib/billing', () => ({ fetchPaymentHistory: jest.fn() }));
 jest.mock('../src/lib/authSession', () => ({
-    useAuthSession: () => ({ currentUser: { businessId: 401 } }),
+    useAuthSession: () => ({ currentUser: mockCurrentUser }),
 }));
 jest.mock('../src/lib/theme', () => ({
     useThemedStyles: (styles) => styles,
@@ -49,6 +53,7 @@ describe('payment history details', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        mockCurrentUser = { businessId: 401, profileTable: 'business_owner' };
         fetchPaymentHistory.mockResolvedValue([{
             paymentId: 7,
             amount: 500,
@@ -71,6 +76,18 @@ describe('payment history details', () => {
                 amount: 100,
             }],
         }]);
+    });
+
+    test('redirects vendors without fetching or rendering payment history', async () => {
+        mockCurrentUser = { businessId: 401, profileTable: 'vendor' };
+        let renderer;
+        await act(async () => {
+            renderer = TestRenderer.create(React.createElement(PaymentHistoryRoute));
+        });
+
+        expect(mockReplace).toHaveBeenCalledWith('/rent');
+        expect(fetchPaymentHistory).not.toHaveBeenCalled();
+        expect(renderer.toJSON()).toBeNull();
     });
 
     test('expands a payment to show recorder, notes, and utility allocation', async () => {

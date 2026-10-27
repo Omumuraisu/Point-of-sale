@@ -76,8 +76,14 @@ const PaymentHistoryRoute = () => {
     const [isLoading, setLoading] = useState(true);
     const [hasError, setHasError] = useState(false);
     const [expandedPaymentId, setExpandedPaymentId] = useState<number | null>(null);
+    const isVendor = currentUser?.profileTable === 'vendor';
 
     useEffect(() => {
+        if (isVendor) {
+            router.replace('/rent');
+            return undefined;
+        }
+
         let isActive = true;
 
         const loadPaymentHistory = async () => {
@@ -111,7 +117,9 @@ const PaymentHistoryRoute = () => {
         return () => {
             isActive = false;
         };
-    }, [currentUser?.businessId]);
+    }, [currentUser?.businessId, isVendor]);
+
+    if (isVendor) return null;
 
     return (
         <SafeAreaView style={styles.screen} edges={['top']}>

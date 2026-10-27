@@ -61,6 +61,8 @@ const transaction = (): TransactionRecord => ({
         quantity: 1,
         unit: 'kg',
         pricePerUnit: 100,
+        previousPricePerUnit: 80,
+        previousUnit: 'kg',
         total: 100,
         createdAt: 1,
     }],
@@ -160,8 +162,50 @@ test('sale synchronization carries business_id in both RPC scope and row payload
     expect(result.success).toBe(true);
     expect(mockSupabase.rpc).toHaveBeenCalledWith('record_open_stall_sale', expect.objectContaining({
         p_business_id: 10,
-        p_rows: [expect.objectContaining({ business_id: 10, stall_id: 'STALL-1' })],
+        p_rows: [expect.objectContaining({
+            business_id: 10,
+            stall_id: 'STALL-1',
+            unit_price_php: 100,
+            previous_unit_price_php: 80,
+            previous_sold_unit: 'kg',
+        })],
     }));
+});
+
+test('remote sales restore the snapshotted previous price and unit', async () => {
+    mockQuery.order.mockResolvedValueOnce({
+        data: [{
+            transaction_id: 88,
+            order_id: null,
+            business_id: 10,
+            stall_id: 'STALL-1',
+            stall_number: '1',
+            account_id: 7,
+            username: 'Vendor',
+            category: 'Dry Goods',
+            product: 'Rice',
+            quantity_sold_kg: 1,
+            sold_quantity: 1,
+            sold_unit: 'kg',
+            unit_price_php: 120,
+            previous_unit_price_php: 100,
+            previous_sold_unit: 'kg',
+            total_revenue_php: 120,
+            transaction_date: '2026-10-06T01:00:00.000Z',
+            product_listing_id: 'listing-1',
+            catalog_product_id: null,
+            sales_order: null,
+        }],
+        error: null,
+    });
+
+    const records = await loadRemoteSalesTransactions({ businessId: 10 });
+
+    expect(records[0].cartItems?.[0]).toMatchObject({
+        pricePerUnit: 120,
+        previousPricePerUnit: 100,
+        previousUnit: 'kg',
+    });
 });
 
 test('mismatched active business prevents synchronization', async () => {

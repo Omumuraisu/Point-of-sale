@@ -3,25 +3,19 @@
 create unique index if not exists accounts_email_ci_unique
   on public.accounts (lower(btrim(email)))
   where email is not null and btrim(email) <> '';
-
 alter table public.account_verification_requests
   add column if not exists channel text;
-
 update public.account_verification_requests
 set channel = 'sms'
 where channel is null;
-
 alter table public.account_verification_requests
   alter column channel set default 'sms',
   alter column channel set not null;
-
 alter table public.account_verification_requests
   drop constraint if exists account_verification_requests_channel_check;
-
 alter table public.account_verification_requests
   add constraint account_verification_requests_channel_check
   check (channel in ('email', 'sms'));
-
 create or replace function public.find_auth_user_by_email(p_email text)
 returns uuid
 language sql
@@ -36,7 +30,6 @@ as $$
   order by created_at
   limit 1;
 $$;
-
 revoke all on function public.find_auth_user_by_email(text)
   from public, anon, authenticated;
 grant execute on function public.find_auth_user_by_email(text)

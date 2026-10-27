@@ -15,7 +15,7 @@ const ReceiptRoute = () => {
         ? { accountId: currentUser.accountId, businessId: currentUser.businessId, stallNumber: currentUser.stallNumber }
         : null;
     const { cart } = useLocalSearchParams();
-    const cartItems = parseCart(typeof cart === 'string' ? cart : '');
+    const [cartItems, setCartItems] = useState(() => parseCart(typeof cart === 'string' ? cart : ''));
     const isConfirmingRef = useRef(false);
     const preparedAtRef = useRef(Date.now());
     const [isConfirming, setIsConfirming] = useState(false);
@@ -48,12 +48,23 @@ const ReceiptRoute = () => {
             pathname: '/(tabs)/pos',
             params: {
                 cart: JSON.stringify(cartItems),
+                updatedAt: Date.now().toString(),
             },
         });
     };
 
+    const handleRemoveItem = async (itemId: string) => {
+        if (isOpen !== true || isConfirmingRef.current) return;
+
+        const updatedCart = cartItems.filter((item) => item.id !== itemId);
+        if (updatedCart.length === cartItems.length) return;
+
+        setCartItems(updatedCart);
+        if (scope) await savePersistedCartItems(scope, updatedCart);
+    };
+
     const handleConfirm = () => {
-        if (isOpen !== true) return;
+        if (isOpen !== true || cartItems.length === 0) return;
         if (isConfirmingRef.current) {
             return;
         }
@@ -74,9 +85,10 @@ const ReceiptRoute = () => {
     return (
         <Receipt
             cartItems={cartItems}
-            onBack={() => router.back()}
+            onBack={handleAddMore}
             onAddMore={handleAddMore}
             onClearAll={handleClearAll}
+            onRemoveItem={handleRemoveItem}
             onConfirm={handleConfirm}
             isConfirming={isConfirming}
             isStallOpen={isOpen === true}

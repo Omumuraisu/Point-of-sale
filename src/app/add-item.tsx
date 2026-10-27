@@ -15,7 +15,9 @@ export default function AddItemRoute() {
     const { isOpen } = useBusinessOperatingStatus();
     const params = useLocalSearchParams();
     const parsedPrice = Number.parseFloat(typeof params.pricePerUnit === 'string' ? params.pricePerUnit : '0');
+    const parsedPreviousPrice = Number.parseFloat(typeof params.previousPricePerUnit === 'string' ? params.previousPricePerUnit : '');
     const parsedUnit = isProductUnit(params.unit) ? params.unit : 'pieces';
+    const parsedPreviousUnit = isProductUnit(params.previousUnit) ? params.previousUnit : undefined;
     const [product, setProduct] = useState({
         id: typeof params.productId === 'string' ? params.productId : '',
         catalogProductId: typeof params.catalogProductId === 'string' && params.catalogProductId ? params.catalogProductId : undefined,
@@ -24,6 +26,9 @@ export default function AddItemRoute() {
         categoryLabel: typeof params.categoryLabel === 'string' ? params.categoryLabel : 'Category',
         pricePerUnit: Number.isFinite(parsedPrice) ? parsedPrice : 0,
         unit: parsedUnit as ProductUnit,
+        ...(Number.isFinite(parsedPreviousPrice) && parsedPreviousPrice > 0 && parsedPreviousUnit
+            ? { previousPricePerUnit: parsedPreviousPrice, previousUnit: parsedPreviousUnit }
+            : {}),
     });
     const scope: ProductScope | null = currentUser?.stallNumber && currentUser.businessId
         ? { accountId: currentUser.accountId, businessId: currentUser.businessId, stallNumber: currentUser.stallNumber }
@@ -39,7 +44,14 @@ export default function AddItemRoute() {
             return;
         }
         const previous = parseCart(typeof params.cart === 'string' ? params.cart : '');
-        const updated = [...previous, { id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`, ...payload, createdAt: Date.now() }];
+        const updated = [...previous, {
+            id: `${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            ...payload,
+            ...(product.previousPricePerUnit && product.previousUnit
+                ? { previousPricePerUnit: product.previousPricePerUnit, previousUnit: product.previousUnit }
+                : {}),
+            createdAt: Date.now(),
+        }];
         await savePersistedCartItems(scope, updated);
         router.replace({ pathname: '/(tabs)/pos', params: { cart: JSON.stringify(updated), updatedAt: Date.now().toString() } });
     };
@@ -63,7 +75,13 @@ export default function AddItemRoute() {
         }
         if (!scope) return { product: null, localSaved: false, synced: false, syncState: 'error' as const, error: 'Select an authorized stall before changing products.' };
         const result = await updateProductRecord(scope, product.id, pricePerUnit, unit);
-        if (result.product) setProduct((current) => ({ ...current, pricePerUnit: result.product!.pricePerUnit, unit: result.product!.unit }));
+        if (result.product) setProduct((current) => ({
+            ...current,
+            pricePerUnit: result.product!.pricePerUnit,
+            unit: result.product!.unit,
+            previousPricePerUnit: result.product!.previousPricePerUnit,
+            previousUnit: result.product!.previousUnit,
+        }));
         return result;
     };
     return <AddItemScreen productName={product.name} categoryId={product.categoryId} categoryLabel={product.categoryLabel}

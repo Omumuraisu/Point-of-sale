@@ -18,6 +18,8 @@ interface SalesTransactionRow {
     product: string;
     quantity_sold_kg: number;
     unit_price_php: number;
+    previous_unit_price_php: number | null;
+    previous_sold_unit: string | null;
     total_revenue_php: number;
     transaction_date: string;
     product_listing_id: string | null;
@@ -106,6 +108,9 @@ const toCartItem = (row: SalesTransactionRow): CartItem => {
         quantity,
         unit: row.sold_unit ?? 'kg',
         pricePerUnit: unitPrice,
+        ...(Number(row.previous_unit_price_php) > 0 && row.previous_sold_unit
+            ? { previousPricePerUnit: Number(row.previous_unit_price_php), previousUnit: row.previous_sold_unit }
+            : {}),
         total,
         createdAt,
     };
@@ -210,6 +215,8 @@ const toSalesTransactionRows = (transaction: TransactionRecord) => {
         sold_quantity: item.quantity,
         sold_unit: item.unit,
         unit_price_php: getUnitPrice(item),
+        previous_unit_price_php: item.previousPricePerUnit ?? null,
+        previous_sold_unit: item.previousUnit ?? null,
         transaction_date: transactionDate,
         sync_date: new Date().toISOString(),
     }));
@@ -401,7 +408,7 @@ export const loadRemoteSalesTransactions = async ({
 
     let query = supabase
         .from('sales_transaction')
-        .select('transaction_id, order_id, business_id, stall_id, stall_number, account_id, username, category, product, quantity_sold_kg, unit_price_php, total_revenue_php, transaction_date, product_listing_id, catalog_product_id, sold_quantity, sold_unit, sales_order(order_id, client_order_key, total_due_php, paid_amount_php, change_amount_php, completed_at)')
+        .select('transaction_id, order_id, business_id, stall_id, stall_number, account_id, username, category, product, quantity_sold_kg, unit_price_php, previous_unit_price_php, previous_sold_unit, total_revenue_php, transaction_date, product_listing_id, catalog_product_id, sold_quantity, sold_unit, sales_order(order_id, client_order_key, total_due_php, paid_amount_php, change_amount_php, completed_at)')
         .eq('business_id', businessId)
         .order('transaction_date', { ascending: false });
 

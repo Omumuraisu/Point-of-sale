@@ -142,6 +142,9 @@ const CategoryRoute = () => {
         productName: product,
         pricePerUnit: catalogProduct.pricePerUnit.toString(),
         unit: catalogProduct.unit,
+        ...(catalogProduct.previousPricePerUnit && catalogProduct.previousUnit
+          ? { previousPricePerUnit: catalogProduct.previousPricePerUnit.toString(), previousUnit: catalogProduct.previousUnit }
+          : {}),
         cart: JSON.stringify(cartItems),
       },
     });

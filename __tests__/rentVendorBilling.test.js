@@ -6,10 +6,27 @@ import Rent from '../src/components/rent/Rent';
 import { fetchBillingSummary } from '../src/lib/billing';
 
 const mockPush = jest.fn();
+let mockSearchParams = {};
+let mockCurrentUser;
+
+const vendorUser = {
+    accountId: 101,
+    phoneNumber: '+639171234567',
+    userType: 'vendor',
+    displayName: 'Vendor User',
+    profileTable: 'vendor',
+    profileId: 201,
+    businessOwnerId: 301,
+    businessId: 401,
+    businessName: 'Market Stall',
+    stallId: 'A-1',
+    stallNumber: 'A-1',
+    profilePictureUrl: null,
+};
 
 jest.mock('expo-router', () => ({
     useRouter: () => ({ push: mockPush }),
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => mockSearchParams,
     useFocusEffect: (callback) => {
         const ReactModule = require('react');
         ReactModule.useEffect(callback, [callback]);
@@ -33,7 +50,7 @@ jest.mock('react-native-safe-area-context', () => {
 
 jest.mock('../src/components/pos/components/POSHeader', () => () => null);
 jest.mock('../src/components/rent/personnelStore', () => ({ loadVendorApplications: jest.fn().mockResolvedValue([]) }));
-jest.mock('../src/lib/businessLease', () => ({ fetchBusinessLeaseAgreement: jest.fn() }));
+jest.mock('../src/lib/businessLease', () => ({ fetchBusinessLeaseAgreement: jest.fn().mockResolvedValue(null) }));
 jest.mock('../src/lib/billing', () => ({
     fetchBillingSummary: jest.fn(),
     calculateUtilityPenalty: jest.fn((bill, _asOfDate, utilityType) => {
@@ -62,20 +79,7 @@ jest.mock('../src/lib/billing', () => ({
 }));
 jest.mock('../src/lib/authSession', () => ({
     useAuthSession: () => ({
-        currentUser: {
-            accountId: 101,
-            phoneNumber: '+639171234567',
-            userType: 'vendor',
-            displayName: 'Vendor User',
-            profileTable: 'vendor',
-            profileId: 201,
-            businessOwnerId: 301,
-            businessId: 401,
-            businessName: 'Market Stall',
-            stallId: 'A-1',
-            stallNumber: 'A-1',
-            profilePictureUrl: null,
-        },
+        currentUser: mockCurrentUser,
     }),
 }));
 jest.mock('../src/lib/theme', () => ({
@@ -109,6 +113,8 @@ describe('vendor billing visibility', () => {
 
     beforeEach(() => {
         jest.clearAllMocks();
+        mockCurrentUser = vendorUser;
+        mockSearchParams = {};
         fetchBillingSummary.mockResolvedValue({
             currentBill: {
                 monthlyBillId: 1,
@@ -169,7 +175,8 @@ describe('vendor billing visibility', () => {
         });
     });
 
-    test('shows the billing month and lets a vendor expand the read-only bill summary', async () => {
+    test('shows only billing total, status, month, and due date to a vendor', async () => {
+        mockSearchParams = { billingCycleId: '10', billingMonth: '2026-10-01' };
         let renderer;
         await act(async () => {
             renderer = TestRenderer.create(React.createElement(Rent));
@@ -177,17 +184,38 @@ describe('vendor billing visibility', () => {
 
         const root = renderer.root;
         expect(hasText(root, 'October 2026 Bill')).toBe(true);
+        expect(hasText(root, 'PARTIALLY PAID')).toBe(true);
+        expect(hasText(root, 'P 1650.00')).toBe(true);
+        expect(hasText(root, 'Due: October 15, 2026')).toBe(true);
+        expect(hasText(root, 'Payment History')).toBe(false);
+        expect(hasText(root, 'Bill Summary')).toBe(false);
+        expect(hasText(root, 'Payments Applied')).toBe(false);
+        expect(hasText(root, 'Current Balance')).toBe(false);
+        expect(hasText(root, 'Utilities')).toBe(false);
+        expect(hasText(root, 'Arrears')).toBe(false);
+        expect(root.findAllByProps({ accessibilityLabel: 'Toggle bill summary' })).toHaveLength(0);
+        expect(root.findAllByProps({ accessibilityLabel: 'Open payment history' })).toHaveLength(0);
+        expect(root.findAllByProps({ accessibilityLabel: 'Rent charge details' })).toHaveLength(0);
+    });
+
+    test('keeps bill breakdown and payment history available to an owner', async () => {
+        mockCurrentUser = {
+            ...vendorUser,
+            userType: 'business_owner',
+            profileTable: 'business_owner',
+            displayName: 'Owner User',
+        };
+        let renderer;
+        await act(async () => {
+            renderer = TestRenderer.create(React.createElement(Rent));
+        });
+
+        const root = renderer.root;
         expect(hasText(root, 'Payment History')).toBe(true);
         expect(hasText(root, 'Bill Summary')).toBe(false);
 
-        const dueText = root.findAllByType(Text).find((node) => (
-            node.props.children === 'Due: October 15, 2026'
-        ));
-        let dueRow = dueText?.parent;
-        while (dueRow && typeof dueRow.props.onPress !== 'function') dueRow = dueRow.parent;
-        expect(dueRow).not.toBeNull();
-
-        act(() => dueRow.props.onPress());
+        const summaryButton = root.findByProps({ accessibilityLabel: 'Toggle bill summary' });
+        act(() => summaryButton.props.onPress());
 
         expect(hasText(root, 'Bill Summary')).toBe(true);
         expect(hasText(root, 'Payments Applied')).toBe(true);
@@ -222,7 +250,7 @@ describe('vendor billing visibility', () => {
         expect(hasText(root, 'Certification Fee')).toBe(false);
         expect(hasText(root, 'Goodwill Money')).toBe(false);
         expect(hasText(root, 'P 650.00 billed')).toBe(true);
-        expect(hasText(root, 'Add Personnel')).toBe(false);
-        expect(hasText(root, 'LEASE AGREEMENT')).toBe(false);
+        expect(hasText(root, 'Add Personnel')).toBe(true);
+        expect(hasText(root, 'LEASE AGREEMENT')).toBe(true);
     });
 });

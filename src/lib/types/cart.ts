@@ -9,6 +9,8 @@ export interface CartItem {
     quantity: number;
     unit: UnitType;
     pricePerUnit: number;
+    previousPricePerUnit?: number;
+    previousUnit?: UnitType;
     /** Legacy persisted field; read-only compatibility. */
     pricePerKg?: number;
     total: number;
@@ -23,5 +25,7 @@ export interface AddCartItemPayload {
     quantity: number;
     unit: UnitType;
     pricePerUnit: number;
+    previousPricePerUnit?: number;
+    previousUnit?: UnitType;
     total: number;
 }

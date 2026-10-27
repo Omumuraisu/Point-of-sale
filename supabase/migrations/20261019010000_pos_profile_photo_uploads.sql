@@ -1,11 +1,8 @@
 begin;
-
 alter table public.business_owner
   add column if not exists profile_picture_url text;
-
 alter table public.vendor
   add column if not exists profile_picture_url text;
-
 create or replace function public.update_my_pos_profile(
   p_first_name text,
   p_last_name text,
@@ -75,11 +72,9 @@ begin
   where account_id = v_account_id;
 end;
 $$;
-
 revoke all on function public.update_my_pos_profile(text, text, text) from public, anon;
 alter function public.update_my_pos_profile(text, text, text) owner to postgres;
 grant execute on function public.update_my_pos_profile(text, text, text) to authenticated;
-
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'profile-photos',
@@ -92,7 +87,6 @@ on conflict (id) do update
 set public = true,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
-
 drop policy if exists pos_upload_own_profile_photo on storage.objects;
 create policy pos_upload_own_profile_photo
   on storage.objects for insert to authenticated
@@ -100,7 +94,6 @@ create policy pos_upload_own_profile_photo
     bucket_id = 'profile-photos'
     and name = ((select auth.uid())::text || '/avatar')
   );
-
 drop policy if exists pos_read_own_profile_photo on storage.objects;
 create policy pos_read_own_profile_photo
   on storage.objects for select to authenticated
@@ -108,7 +101,6 @@ create policy pos_read_own_profile_photo
     bucket_id = 'profile-photos'
     and name = ((select auth.uid())::text || '/avatar')
   );
-
 drop policy if exists pos_update_own_profile_photo on storage.objects;
 create policy pos_update_own_profile_photo
   on storage.objects for update to authenticated
@@ -120,7 +112,6 @@ create policy pos_update_own_profile_photo
     bucket_id = 'profile-photos'
     and name = ((select auth.uid())::text || '/avatar')
   );
-
 drop policy if exists pos_delete_own_profile_photo on storage.objects;
 create policy pos_delete_own_profile_photo
   on storage.objects for delete to authenticated
@@ -128,5 +119,4 @@ create policy pos_delete_own_profile_photo
     bucket_id = 'profile-photos'
     and name = ((select auth.uid())::text || '/avatar')
   );
-
 commit;

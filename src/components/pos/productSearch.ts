@@ -62,5 +62,8 @@ export const buildProductSelectionParams = (
     productName: getProductDisplayName(product),
     pricePerUnit: product.pricePerUnit.toString(),
     unit: product.unit,
+    ...(product.previousPricePerUnit && product.previousUnit
+        ? { previousPricePerUnit: product.previousPricePerUnit.toString(), previousUnit: product.previousUnit }
+        : {}),
     cart: JSON.stringify(cartItems),
 });
