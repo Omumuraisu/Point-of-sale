@@ -4,7 +4,7 @@ import React, { createContext, ReactNode, useCallback, useContext, useEffect, us
 
 import { buildPasswordCredentials, normalizePhilippinePhone } from './authFlow';
 import { isSupabaseConfigured, supabase, supabaseConfigurationError } from './supabase';
-import { unregisterCurrentDevicePushToken } from './pushNotifications';
+import { cancelLocalBillingNotifications } from './pushNotifications';
 
 const CURRENT_USER_KEY = '@auth/current-user';
 const REMEMBER_SESSION_KEY = '@auth/remember-session';
@@ -327,7 +327,9 @@ export const AuthSessionProvider = ({ children }: { children: ReactNode }) => {
     }, [currentUser]);
 
     const logout = useCallback(async () => {
-        await unregisterCurrentDevicePushToken();
+        if (currentUser?.accountId) {
+            await cancelLocalBillingNotifications(currentUser.accountId);
+        }
         await supabase?.auth.signOut();
         setSession(null);
         setCurrentUser(null);
@@ -335,7 +337,7 @@ export const AuthSessionProvider = ({ children }: { children: ReactNode }) => {
             persistCurrentUser(null),
             AsyncStorage.removeItem(REMEMBER_SESSION_KEY),
         ]);
-    }, []);
+    }, [currentUser?.accountId]);
 
     const updateCurrentUser = useCallback(async (updates: Partial<CurrentUser>) => {
         setCurrentUser((previous) => {

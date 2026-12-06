@@ -18,6 +18,8 @@ import {
     loadCachedScopedProducts,
     loadScopedProducts,
     loadSavedProducts,
+    normalizeProductUnit,
+    retryProductSync,
     saveProductRecord,
     updateProductRecord,
     type ProductScope,
@@ -37,6 +39,24 @@ beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
     mockRpc.mockResolvedValue({ data: null, error: { message: 'Network request failed' } });
+});
+
+test.each([
+    ['piece', 'pieces'],
+    ['pieces', 'pieces'],
+    ['KG', 'kg'],
+    ['G', 'g'],
+    ['MG', 'mg'],
+    ['l', 'L'],
+    ['ml', 'mL'],
+    ['mL', 'mL'],
+])('normalizes server product unit %s to %s', (serverUnit, expected) => {
+    expect(normalizeProductUnit(serverUnit)).toBe(expected);
+});
+
+test('rejects an unknown server product unit', () => {
+    expect(normalizeProductUnit('box')).toBeNull();
+    expect(normalizeProductUnit(null)).toBeNull();
 });
 
 test('offline create, edit, and delete coalesce into one local operation', async () => {
@@ -132,4 +152,57 @@ test('remote refresh caches every synchronized product without a 300 item limit'
 
     expect(await loadScopedProducts(scope(10))).toHaveLength(350);
     expect(await loadSavedProducts(scope(10))).toHaveLength(350);
+});
+
+test('retry accepts a server piece unit and syncs a custom Others product', async () => {
+    const customInput = {
+        name: 'Reusable Bag',
+        categoryId: 'others',
+        categoryLabel: 'Others',
+        mainCategory: 'Others',
+        section: 'Others',
+        variant: '',
+        pricePerUnit: 25,
+        unit: 'pieces' as const,
+    };
+    const created = await saveProductRecord(scope(10), customInput);
+    const productId = created.product!.id;
+    expect(created).toMatchObject({ synced: false, syncState: 'error' });
+
+    mockRpc.mockResolvedValueOnce({
+        error: null,
+        data: {
+            id: productId,
+            stall_number: '1',
+            name: 'Reusable Bag',
+            category_id: 'others',
+            category_label: 'Others',
+            main_category: 'Others',
+            section_name: 'Others',
+            catalog_variant: '',
+            price_per_unit: 25,
+            unit: 'piece',
+            created_at_ms: 1,
+            updated_at_ms: 2,
+            catalog_product_id: null,
+            archived_at: null,
+        },
+    });
+
+    const retried = await retryProductSync(scope(10), productId);
+
+    expect(retried).toMatchObject({
+        synced: true,
+        syncState: 'synced',
+        product: {
+            categoryId: 'others',
+            categoryLabel: 'Others',
+            mainCategory: 'Others',
+            section: 'Others',
+            unit: 'pieces',
+        },
+    });
+    expect(await loadSavedProducts(scope(10))).toEqual([
+        expect.objectContaining({ id: productId, syncState: 'synced', unit: 'pieces' }),
+    ]);
 });

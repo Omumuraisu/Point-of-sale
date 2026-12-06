@@ -4,12 +4,15 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Ionicons } from '@expo/vector-icons';
 import { CatalogCategory } from './catalogStore';
 import { PRODUCT_UNITS, ProductUnit } from './productsStore';
+import {
+  AddProductPayload,
+  buildAddProductPayload,
+  getSelectableAddProductCatalog,
+  isCustomOthersCategory,
+} from './addProductModel';
 import { useTheme, useThemedStyles } from '../../lib/theme';
 
-export interface AddProductPayload {
-  name: string; categoryId: string; categoryLabel: string; mainCategory: string;
-  section: string; variant: string; catalogProductId?: string; pricePerUnit: number; unit: ProductUnit;
-}
+export type { AddProductPayload } from './addProductModel';
 
 interface Props {
   catalog: CatalogCategory[];
@@ -35,8 +38,12 @@ const AddProductScreen = ({ catalog, loading = false, saving = false, disabled =
   const [variant, setVariant] = useState('');
   const [price, setPrice] = useState('');
   const [unit, setUnit] = useState<ProductUnit | null>(null);
-  const category = catalog.find((item) => item.id === categoryId);
-  const section = category?.sections.find((item) => item.id === sectionId);
+  const selectableCatalog = useMemo(() => getSelectableAddProductCatalog(catalog, custom), [catalog, custom]);
+  const category = selectableCatalog.find((item) => item.id === categoryId);
+  const customOthers = isCustomOthersCategory(category);
+  const section = customOthers && category
+    ? category.sections[0]
+    : category?.sections.find((item) => item.id === sectionId);
   const product = section?.products.find((item) => item.id === productId);
   const parsedPrice = Number(price.trim());
   const name = custom ? customName.trim() : product?.name ?? '';
@@ -44,11 +51,15 @@ const AddProductScreen = ({ catalog, loading = false, saving = false, disabled =
   const valid = Boolean(category && section && name && unit && Number.isFinite(parsedPrice) && parsedPrice > 0 && !saving && !disabled);
   const chooseCategory = (id: string) => { setCategoryId(id); setSectionId(''); setProductId(''); };
   const chooseSection = (id: string) => { setSectionId(id); setProductId(''); };
+  const chooseMode = (nextCustom: boolean) => {
+    if (!nextCustom && customOthers) chooseCategory('');
+    setCustom(nextCustom);
+  };
   const submit = () => {
     if (!valid || !category || !section || !unit) return;
-    onSave({ name, categoryId: category.id, categoryLabel: category.name, mainCategory: category.name,
-      section: section.name, variant: effectiveVariant, catalogProductId: custom ? undefined : product?.id,
-      pricePerUnit: parsedPrice, unit });
+    onSave(buildAddProductPayload({
+      category, section, product, name, variant: effectiveVariant, pricePerUnit: parsedPrice, unit, custom,
+    }));
   };
   const pills = (items: Array<{ id: string; label: string }>, selected: string, choose: (id: string) => void) => (
     <View style={styles.grid}>{items.map((item) => <Pressable key={item.id} style={[styles.pill, selected === item.id && styles.active]} onPress={() => choose(item.id)}><Text style={styles.pillText}>{item.label}</Text></Pressable>)}</View>
@@ -65,12 +76,12 @@ const AddProductScreen = ({ catalog, loading = false, saving = false, disabled =
         </Pressable> : null}
       </View> : null}
       <View style={styles.modeRow}>
-        <Pressable style={[styles.mode, !custom && styles.modeActive]} onPress={() => setCustom(false)}><Text style={styles.modeText}>Catalog Product</Text></Pressable>
-        <Pressable style={[styles.mode, custom && styles.modeActive]} onPress={() => setCustom(true)}><Text style={styles.modeText}>Add Custom Product</Text></Pressable>
+        <Pressable style={[styles.mode, !custom && styles.modeActive]} onPress={() => chooseMode(false)}><Text style={styles.modeText}>Catalog Product</Text></Pressable>
+        <Pressable style={[styles.mode, custom && styles.modeActive]} onPress={() => chooseMode(true)}><Text style={styles.modeText}>Add Custom Product</Text></Pressable>
       </View>
       {loading ? <Text style={styles.helper}>Loading product catalog…</Text> : catalog.length === 0 ? <Text style={styles.error}>Catalog unavailable. Connect once to cache the product catalog.</Text> : <>
-        <Text style={styles.label}>Category</Text>{pills(catalog.map((item) => ({ id: item.id, label: item.name })), categoryId, chooseCategory)}
-        {category ? <><Text style={styles.label}>Section</Text>{pills(category.sections.map((item) => ({ id: item.id, label: item.name })), sectionId, chooseSection)}</> : null}
+        <Text style={styles.label}>Category</Text>{pills(selectableCatalog.map((item) => ({ id: item.id, label: item.name })), categoryId, chooseCategory)}
+        {category && !customOthers ? <><Text style={styles.label}>Section</Text>{pills(category.sections.map((item) => ({ id: item.id, label: item.name })), sectionId, chooseSection)}</> : null}
         {!custom && section ? <><Text style={styles.label}>Product</Text>{pills(section.products.map((item) => ({ id: item.id, label: item.variant ? `${item.name} — ${item.variant}` : item.name })), productId, setProductId)}</> : null}
         {custom && section ? <><Text style={styles.label}>Product Name</Text><TextInput style={styles.input} value={customName} onChangeText={setCustomName} placeholder="Product name" />
           <Text style={styles.label}>Variant (optional)</Text><TextInput style={styles.input} value={variant} onChangeText={setVariant} placeholder="Size, cut, preparation, etc." /></> : null}

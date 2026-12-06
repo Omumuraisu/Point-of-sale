@@ -16,6 +16,11 @@
       "supportsTablet": true
     },
     "android": {
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/Msync P.png",
@@ -35,7 +40,7 @@
         {
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#2f5ada",
-          "defaultChannel": "pos-alerts"
+          "defaultChannel": "billing-alerts-v1"
         }
       ]
     ]

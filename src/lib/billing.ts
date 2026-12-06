@@ -311,7 +311,7 @@ export const buildBillingSummary = (bills: MonthlyBillBalance[], focus: BillingF
     };
 };
 
-const fetchScopedBills = async (scope: BillingScope): Promise<MonthlyBillBalance[]> => {
+export const fetchBillingBills = async (scope: BillingScope): Promise<MonthlyBillBalance[]> => {
     if (!scope.businessId) return [];
     if (!isSupabaseConfigured || !supabase) throw new Error('Supabase is not configured.');
     const { data, error } = await supabase.rpc('get_pos_billing_balances', {
@@ -325,7 +325,7 @@ const fetchScopedBills = async (scope: BillingScope): Promise<MonthlyBillBalance
 };
 
 export const fetchBillingSummary = async (scope: BillingScope, focus: BillingFocus = {}): Promise<BillingSummary | null> => (
-    buildBillingSummary(await fetchScopedBills(scope), focus)
+    buildBillingSummary(await fetchBillingBills(scope), focus)
 );
 
 export const buildPaymentHistory = (bills: MonthlyBillBalance[]): PaymentHistoryEntry[] => {
@@ -362,5 +362,5 @@ export const buildPaymentHistory = (bills: MonthlyBillBalance[]): PaymentHistory
 };
 
 export const fetchPaymentHistory = async (scope: BillingScope): Promise<PaymentHistoryEntry[]> => (
-    buildPaymentHistory(await fetchScopedBills(scope))
+    buildPaymentHistory(await fetchBillingBills(scope))
 );

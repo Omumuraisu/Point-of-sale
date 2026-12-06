@@ -1,109 +1,220 @@
-const mockRpc = jest.fn();
 const mockGetPermissions = jest.fn();
 const mockRequestPermissions = jest.fn();
-const mockGetExpoPushToken = jest.fn();
 const mockSetChannel = jest.fn();
-const mockDismissAll = jest.fn();
+const mockSchedule = jest.fn();
+const mockGetScheduled = jest.fn();
+const mockCancel = jest.fn();
+const mockDismiss = jest.fn();
+const mockFetchBills = jest.fn();
+const mockFetchNotifications = jest.fn();
 const mockStorage = new Map<string, string>();
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
-jest.mock('expo-device', () => ({ isDevice: true }));
-jest.mock('expo-constants', () => ({
-    expoConfig: { extra: { eas: { projectId: 'project-1' } } },
-    easConfig: null,
-}));
 jest.mock('expo-notifications', () => ({
-    AndroidImportance: { HIGH: 4 },
+    AndroidImportance: { MAX: 5 },
+    AndroidNotificationVisibility: { PUBLIC: 1 },
+    AndroidNotificationPriority: { MAX: 'max' },
+    SchedulableTriggerInputTypes: { DATE: 'date' },
     setNotificationHandler: jest.fn(),
     setNotificationChannelAsync: (...args: unknown[]) => mockSetChannel(...args),
     getPermissionsAsync: () => mockGetPermissions(),
     requestPermissionsAsync: () => mockRequestPermissions(),
-    getExpoPushTokenAsync: (...args: unknown[]) => mockGetExpoPushToken(...args),
-    dismissAllNotificationsAsync: () => mockDismissAll(),
+    scheduleNotificationAsync: (...args: unknown[]) => mockSchedule(...args),
+    getAllScheduledNotificationsAsync: () => mockGetScheduled(),
+    cancelScheduledNotificationAsync: (...args: unknown[]) => mockCancel(...args),
+    dismissNotificationAsync: (...args: unknown[]) => mockDismiss(...args),
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
     getItem: (key: string) => Promise.resolve(mockStorage.get(key) ?? null),
     setItem: (key: string, value: string) => { mockStorage.set(key, value); return Promise.resolve(); },
     removeItem: (key: string) => { mockStorage.delete(key); return Promise.resolve(); },
 }));
-jest.mock('../src/lib/supabase', () => ({
-    isSupabaseConfigured: true,
-    supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },
+jest.mock('../src/lib/billing', () => ({
+    fetchBillingBills: (...args: unknown[]) => mockFetchBills(...args),
+}));
+jest.mock('../src/lib/mobileNotifications', () => ({
+    fetchNotifications: (...args: unknown[]) => mockFetchNotifications(...args),
 }));
 jest.mock('../src/lib/debugLogging', () => ({
-    debugLog: jest.fn(),
     debugWarn: jest.fn(),
     debugError: jest.fn(),
 }));
 
 import {
+    cancelLocalBillingNotifications,
+    ensureLocalNotificationPermission,
+    getBillingReminderDate,
+    getBillingReminderIdentifier,
+    getMostUrgentMissedReminder,
     getPushNotificationDestination,
-    registerCurrentDeviceForPush,
-    unregisterCurrentDevicePushToken,
+    reconcileLocalBillingNotifications,
 } from '../src/lib/pushNotifications';
+import type { MonthlyBillBalance } from '../src/lib/billing';
+import type { MobileNotification } from '../src/lib/mobileNotifications';
 
-describe('Android push notification registration', () => {
+const bill = (overrides: Partial<MonthlyBillBalance> = {}): MonthlyBillBalance => ({
+    monthlyBillId: 10,
+    billingCycleId: 20,
+    businessOwnerId: 30,
+    businessId: 40,
+    stallNumber: 'A-1',
+    billingMonth: '2026-10-01',
+    dueDate: '2026-10-10',
+    ownerName: 'Owner',
+    businessName: 'Shop',
+    issuedAt: '2026-10-01T00:00:00Z',
+    totalAmount: 1000,
+    rentAmount: 1000,
+    electricityAmount: 0,
+    waterAmount: 0,
+    otherAmount: 0,
+    appliedAmount: 0,
+    balance: 1000,
+    status: 'pending',
+    isArrears: false,
+    chargeBreakdown: [],
+    paymentHistory: [],
+    ...overrides,
+});
+
+const event = (overrides: Partial<MobileNotification> = {}): MobileNotification => ({
+    notificationId: 50,
+    recipientType: 'business_owner',
+    recipientAccountId: 1,
+    businessOwnerId: 30,
+    businessId: 40,
+    stallNumber: 'A-1',
+    billingCycleId: 20,
+    billingMonth: '2026-10-01',
+    notificationType: 'billing_submitted',
+    title: 'Monthly Bill',
+    message: 'A new monthly bill was submitted.',
+    status: 'unread',
+    createdAt: '2026-10-01T01:00:00Z',
+    readAt: null,
+    ...overrides,
+});
+
+describe('local Android billing notifications', () => {
     beforeEach(() => {
         jest.clearAllMocks();
         mockStorage.clear();
-        mockGetPermissions.mockResolvedValue({ status: 'granted' });
-        mockRequestPermissions.mockResolvedValue({ status: 'granted' });
-        mockGetExpoPushToken.mockResolvedValue({ data: 'ExponentPushToken[test-device-token]' });
-        mockRpc.mockResolvedValue({ data: 1, error: null });
+        mockGetPermissions.mockResolvedValue({ granted: true, status: 'granted', canAskAgain: true });
+        mockRequestPermissions.mockResolvedValue({ granted: true, status: 'granted', canAskAgain: true });
+        mockSchedule.mockImplementation(({ identifier }: { identifier: string }) => Promise.resolve(identifier));
+        mockGetScheduled.mockResolvedValue([]);
+        mockCancel.mockResolvedValue(undefined);
+        mockDismiss.mockResolvedValue(undefined);
+        mockFetchBills.mockResolvedValue([]);
+        mockFetchNotifications.mockResolvedValue([]);
     });
 
-    test('creates the Android channel and registers the Expo token for the authenticated account', async () => {
-        await expect(registerCurrentDeviceForPush()).resolves.toBe('registered');
+    test('calculates all reminders at 09:00 Asia/Manila', () => {
+        expect(getBillingReminderDate('2026-10-10', 'due_soon')?.toISOString()).toBe('2026-10-07T01:00:00.000Z');
+        expect(getBillingReminderDate('2026-10-10', 'due_today')?.toISOString()).toBe('2026-10-10T01:00:00.000Z');
+        expect(getBillingReminderDate('2026-10-10', 'overdue')?.toISOString()).toBe('2026-10-11T01:00:00.000Z');
+        expect(getBillingReminderIdentifier(1, 10, 'due_today')).toBe('billing-v1-1-10-due_today');
+    });
 
-        expect(mockSetChannel).toHaveBeenCalledWith('pos-alerts', expect.objectContaining({ importance: 4 }));
-        expect(mockGetExpoPushToken).toHaveBeenCalledWith({ projectId: 'project-1' });
-        expect(mockRpc).toHaveBeenCalledWith('register_pos_push_token', {
-            p_expo_push_token: 'ExponentPushToken[test-device-token]',
-            p_platform: 'android',
+    test('chooses only the most urgent missed reminder', () => {
+        expect(getMostUrgentMissedReminder('2026-10-10', new Date('2026-10-10T02:00:00Z'))).toBe('due_today');
+        expect(getMostUrgentMissedReminder('2026-10-10', new Date('2026-10-12T00:00:00Z'))).toBe('overdue');
+        expect(getMostUrgentMissedReminder(
+            '2026-10-10', new Date('2026-10-12T00:00:00Z'), ['due_soon', 'due_today', 'overdue'],
+        )).toBeNull();
+    });
+
+    test('does not schedule when Android notification permission is denied', async () => {
+        mockGetPermissions.mockResolvedValue({ granted: false, status: 'undetermined', canAskAgain: true });
+        mockRequestPermissions.mockResolvedValue({ granted: false, status: 'denied', canAskAgain: false });
+
+        await expect(ensureLocalNotificationPermission()).resolves.toBe('denied');
+        await expect(reconcileLocalBillingNotifications({ accountId: 1, businessId: 40 }))
+            .resolves.toEqual(expect.objectContaining({ permission: 'denied' }));
+        expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    test('schedules future reminders and immediately presents a new submitted bill once', async () => {
+        mockFetchBills.mockResolvedValue([bill()]);
+        mockFetchNotifications.mockResolvedValue([event()]);
+
+        const first = await reconcileLocalBillingNotifications({
+            accountId: 1,
+            businessId: 40,
+            now: new Date('2026-10-01T02:00:00Z'),
         });
-    });
-
-    test('does not request a token when notification permission is denied', async () => {
-        mockGetPermissions.mockResolvedValue({ status: 'undetermined' });
-        mockRequestPermissions.mockResolvedValue({ status: 'denied' });
-
-        await expect(registerCurrentDeviceForPush()).resolves.toBe('permission_denied');
-        expect(mockGetExpoPushToken).not.toHaveBeenCalled();
-        expect(mockRpc).not.toHaveBeenCalled();
-    });
-
-    test('surfaces backend registration failures for a later retry', async () => {
-        mockRpc.mockResolvedValue({ data: null, error: { message: 'offline' } });
-        await expect(registerCurrentDeviceForPush()).resolves.toBe('registration_failed');
-    });
-
-    test('unregisters the stored device token before logout', async () => {
-        await registerCurrentDeviceForPush();
-        mockRpc.mockClear();
-
-        await expect(unregisterCurrentDevicePushToken()).resolves.toBe(true);
-        expect(mockRpc).toHaveBeenCalledWith('unregister_pos_push_token', {
-            p_expo_push_token: 'ExponentPushToken[test-device-token]',
+        mockGetScheduled.mockResolvedValue([
+            { identifier: 'billing-v1-1-10-due_soon' },
+            { identifier: 'billing-v1-1-10-due_today' },
+            { identifier: 'billing-v1-1-10-overdue' },
+        ]);
+        const second = await reconcileLocalBillingNotifications({
+            accountId: 1,
+            businessId: 40,
+            now: new Date('2026-10-01T02:01:00Z'),
         });
-        expect(mockDismissAll).toHaveBeenCalled();
+
+        expect(first).toEqual(expect.objectContaining({ scheduled: 3, immediate: 1 }));
+        expect(second).toEqual(expect.objectContaining({ scheduled: 0, immediate: 0 }));
+        expect(mockSchedule).toHaveBeenCalledTimes(4);
+        expect(mockSchedule).toHaveBeenCalledWith(expect.objectContaining({
+            identifier: 'billing-event-v1-1-50',
+            content: expect.objectContaining({ title: 'Monthly Bill - October 2026' }),
+            trigger: { channelId: 'billing-alerts-v1' },
+        }));
+    });
+
+    test('baselines billing events older than 24 hours without presenting them', async () => {
+        mockFetchNotifications.mockResolvedValue([event({ createdAt: '2026-09-29T00:00:00Z' })]);
+        const result = await reconcileLocalBillingNotifications({
+            accountId: 1,
+            businessId: 40,
+            now: new Date('2026-10-01T02:00:00Z'),
+        });
+        expect(result.immediate).toBe(0);
+        expect(mockSchedule).not.toHaveBeenCalled();
+    });
+
+    test('cancels prepared reminders when the bill becomes fully paid', async () => {
+        mockFetchBills.mockResolvedValue([bill()]);
+        await reconcileLocalBillingNotifications({
+            accountId: 1, businessId: 40, now: new Date('2026-10-01T02:00:00Z'),
+        });
+        mockFetchBills.mockResolvedValue([bill({ status: 'fully_paid', balance: 0 })]);
+
+        const result = await reconcileLocalBillingNotifications({
+            accountId: 1, businessId: 40, now: new Date('2026-10-02T02:00:00Z'),
+        });
+
+        expect(result.cancelled).toBe(3);
+        expect(mockCancel).toHaveBeenCalledTimes(3);
+        expect(mockDismiss).toHaveBeenCalledTimes(3);
+    });
+
+    test('cleans up all local billing notifications on logout', async () => {
+        mockFetchBills.mockResolvedValue([bill()]);
+        await reconcileLocalBillingNotifications({
+            accountId: 1, businessId: 40, now: new Date('2026-10-01T02:00:00Z'),
+        });
+        await cancelLocalBillingNotifications(1);
+        expect(mockCancel).toHaveBeenCalledTimes(3);
+        expect(mockStorage.size).toBe(0);
     });
 });
 
-describe('push notification navigation', () => {
-    test('routes billing pushes to the focused bill', () => {
-        ['billing_overdue', 'billing_payment_received', 'billing_paid'].forEach((notificationType) => {
-            expect(getPushNotificationDestination({
-                notificationType,
-                billingCycleId: 42,
-                billingMonth: '2026-10-01',
-            })).toEqual({
-                pathname: '/rent',
-                params: { billingCycleId: '42', billingMonth: '2026-10-01' },
-            });
+describe('local notification navigation', () => {
+    test('routes billing notifications to the focused bill', () => {
+        expect(getPushNotificationDestination({
+            notificationType: 'billing_submitted',
+            billingCycleId: 42,
+            billingMonth: '2026-10-01',
+        })).toEqual({
+            pathname: '/rent',
+            params: { billingCycleId: '42', billingMonth: '2026-10-01' },
         });
     });
 
-    test('routes non-billing pushes to the notification list', () => {
+    test('routes non-billing notifications to the notification list', () => {
         expect(getPushNotificationDestination({ notificationType: 'vendor_compliance_requested' }))
             .toEqual({ pathname: '/notifications' });
     });

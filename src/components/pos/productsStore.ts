@@ -14,6 +14,19 @@ export type ProductUnit = 'pieces' | 'kg' | 'g' | 'mg' | 'L' | 'mL';
 export const PRODUCT_UNITS: ProductUnit[] = ['pieces', 'kg', 'g', 'mg', 'L', 'mL'];
 export const isProductUnit = (value: unknown): value is ProductUnit =>
     typeof value === 'string' && PRODUCT_UNITS.includes(value as ProductUnit);
+export const normalizeProductUnit = (value: unknown): ProductUnit | null => {
+    if (typeof value !== 'string') return null;
+    switch (value.trim().toLowerCase()) {
+        case 'piece':
+        case 'pieces': return 'pieces';
+        case 'kg': return 'kg';
+        case 'g': return 'g';
+        case 'mg': return 'mg';
+        case 'l': return 'L';
+        case 'ml': return 'mL';
+        default: return null;
+    }
+};
 
 export type ProductScope = OfflineScope;
 export type ProductSyncState = 'pending' | 'synced' | 'error';
@@ -187,9 +200,17 @@ const catalogDetails = async (catalogProductId?: string) => {
 };
 
 const fromRemote = async (scope: ProductScope, row: ProductsListRow): Promise<SavedProductRecord | null> => {
-    if (!isProductUnit(row.unit)) return null;
+    const unit = normalizeProductUnit(row.unit);
+    if (!unit) {
+        debugError('product-sync', 'remote product has unsupported unit', {
+            listingId: row.id,
+            stallNumber: row.stall_number,
+            receivedUnit: row.unit,
+        });
+        return null;
+    }
     const previousPricePerUnit = Number(row.previous_price_per_unit);
-    const previousUnit = isProductUnit(row.previous_unit) ? row.previous_unit : undefined;
+    const previousUnit = normalizeProductUnit(row.previous_unit) ?? undefined;
     const details = await catalogDetails(row.catalog_product_id ?? undefined);
     return {
         id: row.id, accountId: scope.accountId, businessId: scope.businessId, stallNumber: row.stall_number, name: row.name,
@@ -197,7 +218,7 @@ const fromRemote = async (scope: ProductScope, row: ProductsListRow): Promise<Sa
         mainCategory: row.main_category ?? details?.category.name ?? row.category_label,
         section: row.section_name ?? details?.section.name ?? '',
         variant: row.catalog_variant ?? details?.product.variant ?? '',
-        pricePerUnit: Number(row.price_per_unit), unit: row.unit,
+        pricePerUnit: Number(row.price_per_unit), unit,
         ...(Number.isFinite(previousPricePerUnit) && previousPricePerUnit > 0 && previousUnit
             ? { previousPricePerUnit, previousUnit }
             : {}),

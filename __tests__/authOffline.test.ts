@@ -9,7 +9,7 @@ jest.mock('../src/lib/supabase', () => ({
     isSupabaseConfigured: true,
     supabase: { rpc: (...args: unknown[]) => mockRpc(...args) },
 }));
-jest.mock('../src/lib/pushNotifications', () => ({ unregisterCurrentDevicePushToken: jest.fn() }));
+jest.mock('../src/lib/pushNotifications', () => ({ cancelLocalBillingNotifications: jest.fn() }));
 
 import { loadAuthenticatedUser, type CurrentUser } from '../src/lib/authSession';
 
